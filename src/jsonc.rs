@@ -10,9 +10,10 @@ pub enum Seg {
     Index(usize),
 }
 
-/// The JSON under the comments. A UTF-8 byte-order mark (some Windows editors write one) goes too.
+/// The JSON under the comments. A UTF-8 byte-order mark (some Windows editors write one) goes too,
+/// replaced by three ASCII spaces so every byte offset stays identical to the original file.
 pub fn strip(text: &str) -> String {
-    let t = text.strip_prefix('\u{feff}').map_or_else(|| text.to_string(), |rest| format!(" {rest}"));
+    let t = text.strip_prefix('\u{feff}').map_or_else(|| text.to_string(), |rest| format!("   {rest}"));
     let b = t.as_bytes();
     let mut out = b.to_vec();
     let mut i = 0;
@@ -47,7 +48,7 @@ pub fn strip(text: &str) -> String {
         }
         i += 1;
     }
-    // Only ASCII bytes (and a mark, as one space) were replaced, by ASCII: still UTF-8.
+    // Only ASCII bytes (and a 3-byte BOM, as 3 spaces) were replaced, by ASCII: still UTF-8.
     String::from_utf8(out).unwrap_or(t)
 }
 
@@ -87,7 +88,11 @@ pub fn value_span(json: &str, path: &[Seg]) -> Option<(usize, usize)> {
 
 /// 1-based line and column (in characters) of a byte offset.
 pub fn line_col(text: &str, offset: usize) -> (usize, usize) {
-    let before = &text[..offset.min(text.len())];
+    let mut end = offset.min(text.len());
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let before = &text[..end];
     let line_start = before.rfind('\n').map_or(0, |n| n + 1);
     (before.matches('\n').count() + 1, before[line_start..].chars().count() + 1)
 }
