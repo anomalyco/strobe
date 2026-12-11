@@ -585,22 +585,48 @@ fn call_tool(name: &str, input: &Value) -> Value {
     }
 }
 
+const REVISION: &str = "2026-07-28";
+
+fn server_info() -> Value {
+    json!({ "name": "strobe", "version": env!("CARGO_PKG_VERSION") })
+}
+
 /// Handles one JSON-RPC message; `None` for notifications.
 pub fn handle(msg: &Value) -> Option<Value> {
-    let id = msg.get("id").cloned();
+    let id = msg.get("id")?;
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = msg.get("params").cloned().unwrap_or(Value::Null);
-    let result = match method {
+    let params = &msg["params"];
+    // HTTP requests from legacy and pooled clients may interleave. The envelope
+    // selects the wire format for this request, never for the whole daemon.
+    let meta = &params["_meta"];
+    let version = meta.get("io.modelcontextprotocol/protocolVersion");
+    if method != "server/discover" && version.is_some_and(|v| v != REVISION) {
+        return Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
+            "code": -32022, "message": "Unsupported protocol version", "data": { "supported": [REVISION] }
+        }}));
+    }
+    let modern = method == "server/discover" || version.is_some();
+    if modern && !meta["io.modelcontextprotocol/clientCapabilities"].is_object() {
+        return Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
+            "code": -32602, "message": "Missing client capabilities"
+        }}));
+    }
+    let mut result = match method {
+        "server/discover" => json!({
+            "supportedVersions": [REVISION],
+            "capabilities": { "tools": {} },
+            "instructions": instructions(),
+        }),
         "initialize" => json!({
             "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-03-26"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "strobe", "version": env!("CARGO_PKG_VERSION") },
+            "serverInfo": server_info(),
             "instructions": instructions(),
         }),
         "ping" => json!({}),
         // Never mid-bench: exiting would skip putting back the power plan and CPU sets it changed.
         "strobe/quit" if super::bench::slot::daemon_benching() => {
-            return id.map(|id| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "a bench runs in the daemon: strobe bench --stop it first" } }));
+            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "a bench runs in the daemon: strobe bench --stop it first" } }));
         }
         "strobe/quit" => {
             std::thread::spawn(|| {
@@ -616,10 +642,18 @@ pub fn handle(msg: &Value) -> Option<Value> {
         }
         m if m.starts_with("notifications/") => return None,
         other => {
-            return id.map(|id| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("unknown method {other}") } }));
+            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("unknown method {other}") } }));
         }
     };
-    id.map(|id| json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    if modern {
+        result["resultType"] = json!("complete");
+        result["_meta"]["io.modelcontextprotocol/serverInfo"] = server_info();
+        if matches!(method, "server/discover" | "tools/list") {
+            result["ttlMs"] = json!(0);
+            result["cacheScope"] = json!("private");
+        }
+    }
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
 pub fn stdio() -> Result<()> {

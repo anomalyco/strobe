@@ -109,7 +109,9 @@ for (const [i, stage] of stages.entries()) {
       continue
     }
     const otp = values.otp ? ["--otp", values.otp] : []
-    if (values.publish) await $`npm publish --access public ${otp}`.cwd(join(root, dir))
+    // Keep prereleases off the stable channel, including for platform packages.
+    const tag = version.split("+")[0].includes("-") ? ["--tag", "dev"] : []
+    if (values.publish) await $`npm publish --access public ${tag} ${otp}`.cwd(join(root, dir))
     else await $`npm pack --dry-run`.cwd(join(root, dir))
   }
 }

@@ -9240,6 +9240,10 @@ no SSE, `127.0.0.1` only, `Origin`/`Host` checks, bearer token compared in const
 headers, 16 MiB body. Results: `content` (text for the model) + `structuredContent` (the JSON of
 `--json`). `isError` only for strobe-level errors; a refused run is a result.
 
+`server/discover` advertises `2026-07-28` for connection pooling. The request envelope selects
+modern responses (complete results, server identity, private zero-TTL discovery and tool lists)
+independently on each call. Legacy clients can still use `initialize` on the same daemon.
+
 `instructions`: `strobe: measure performance. Load the "strobe" skill before using strobe tools. CLI: <absolute path>`
 
 | Tool | Input (beyond the CLI flags of the same name) | Output |
