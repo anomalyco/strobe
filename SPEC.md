@@ -1526,7 +1526,9 @@ shared). `--once` prints one view and exits. Not built: the focused target's fra
 
 ### 5.11 `strobe daemon` / `strobe mcp` / `strobe helper` / `strobe stats` (hidden)
 
-`daemon`: §16. `mcp`: the MCP server on stdio, for debugging. `helper`: §13.4. `stats`: known-answer
+`daemon`: §16. `mcp`: the MCP server on stdio, for debugging; its stdout carries only JSON-RPC
+replies, nothing after stdin ends, and a client that closes stdout before stdin is a clean exit
+(a broken pipe never panics any command's final output). `helper`: §13.4. `stats`: known-answer
 checks of §9.3 without a bench: one JSON request a line on stdin (`{"op": "wilcoxon", "d": […]}`,
 `hl`, `theil_sen`, `compare` with `metric`, `pairs`, `bound` and `noworse`, `repeated_p`,
 `pairs_needed`, `pairs_for`, `family_min_pairs`, `median_interval`, `pct`, `pct_ci`, `pct_vs`,
