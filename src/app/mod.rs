@@ -72,30 +72,37 @@ fn cli_main() -> i32 {
     if args.has("version") {
         // `update` reads the version as the second word; the commit and build tell local builds apart.
         let commit = env!("STROBE_COMMIT");
-        println!("strobe {} ({}build {})", env!("CARGO_PKG_VERSION"), if commit.is_empty() { String::new() } else { format!("{commit}, ") }, mcp::build_id());
+        print_out(&format!("strobe {} ({}build {})\n", env!("CARGO_PKG_VERSION"), if commit.is_empty() { String::new() } else { format!("{commit}, ") }, mcp::build_id()));
         return 0;
     }
     if args.command.is_empty() || (args.has("help") && args.command.is_empty()) {
-        print!("{HELP}");
+        print_out(HELP);
         return 0;
     }
     let result = dispatch(&args);
     match result {
         Ok(out) => {
-            if args.json() {
-                println!("{}", serde_json::to_string_pretty(&out.json).unwrap_or_default());
+            if matches!(args.command.as_str(), "mcp" | "daemon") && !args.has("help") {
+                // The servers already wrote what they had to say (`mcp`'s JSON-RPC replies; the daemon
+                // has no console): no final output after them, not even a newline or a `--json` null.
+                // Their `--help` is ordinary output and still prints below.
+            } else if args.json() {
+                print_out(&format!("{}\n", serde_json::to_string_pretty(&out.json).unwrap_or_default()));
             } else if !args.has("quiet") || out.json["markdown"].is_string() {
                 // A report's Markdown is its output, quiet or not: quiet silences only the stderr line.
-                print!("{}", out.text);
-                if !out.text.ends_with('\n') {
-                    println!();
+                // Empty text is no output, not a lone newline.
+                if !out.text.is_empty() {
+                    print_out(&out.text);
+                    if !out.text.ends_with('\n') {
+                        print_out("\n");
+                    }
                 }
             } else {
                 // Quiet: stdout is only the handles (a script reads them to query the run); a command that
                 // did not succeed says why on stderr.
                 let made = handles(&out.json);
                 for h in &made {
-                    println!("{h}");
+                    print_out(&format!("{h}\n"));
                 }
                 // What strobe left alone is said under -q too, once, on stderr after why the command
                 // failed (stdout stays the handles); the failure is judged from the text before it.
@@ -103,15 +110,36 @@ fn cli_main() -> i32 {
                 if out.code != 0 {
                     let why = if made.is_empty() { text.trim_end().to_string() } else { failure_summary(&out.json, text) };
                     if !why.is_empty() {
-                        eprintln!("{why}");
+                        print_err(&format!("{why}\n"));
                     }
                 }
-                eprint!("{left}");
+                print_err(left);
             }
             out.code
         }
         Err(e) => fail(&e, args.json()),
     }
+}
+
+/// Writes to stdout without panicking: `print!`/`println!` panic on a broken pipe, and with
+/// `panic = "abort"` a reader that closed stdout first (an MCP client shutting down, `| head`)
+/// would abort strobe instead of ending it cleanly. A broken pipe is a clean end; any other
+/// write failure is said on stderr.
+fn print_out(text: &str) {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    if let Err(e) = stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush())
+        && e.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        print_err(&format!("strobe: {e}\n"));
+    }
+}
+
+/// Writes to stderr without panicking on a broken pipe, as `print_out` does for stdout.
+fn print_err(text: &str) {
+    use std::io::Write;
+    let mut stderr = std::io::stderr().lock();
+    let _ = stderr.write_all(text.as_bytes()).and_then(|()| stderr.flush());
 }
 
 /// The recordings and experiments a command made: its `id` (`rec_…`, `exp_…`), or `record --bench`'s
@@ -339,11 +367,11 @@ fn fail(e: &Error, json: bool) -> i32 {
         if let Some(l) = &e.left_alone {
             j["left_alone"] = (**l).clone();
         }
-        println!("{j}");
+        print_out(&format!("{j}\n"));
     } else {
-        eprintln!("strobe: {}", e.message);
+        print_err(&format!("strobe: {}\n", e.message));
         if let Some(h) = &e.hint {
-            eprintln!("  fix: {h}");
+            print_err(&format!("  fix: {h}\n"));
         }
     }
     e.code
@@ -487,7 +515,7 @@ fn print_progress(msg: impl AsRef<str>) {
     match *PROGRESS.get().unwrap_or(&"stderr") {
         "off" => {}
         _ if QUIET.load(std::sync::atomic::Ordering::Relaxed) => {}
-        "stdout" => println!("{}", msg.as_ref()),
-        _ => eprintln!("{}", msg.as_ref()),
+        "stdout" => print_out(&format!("{}\n", msg.as_ref())),
+        _ => print_err(&format!("{}\n", msg.as_ref())),
     }
 }
