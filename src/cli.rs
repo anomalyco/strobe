@@ -490,6 +490,10 @@ Use
         [--check --noworse count.x=0%,…]
                                        (with a base build: exact counters only (count.*, net.requests,
                                         net.bytes, tty.frames, dom.nodes); a bare counter means 0%.
+                                        Network counters accept {URL glob}, e.g. net.bytes{/assets/**}.
+                                        Without :// it matches the path, otherwise the URL; query/fragment
+                                        are excluded. * stays in one segment; ** crosses /. Quote the glob.
+                                        A glob matching nothing reads 0, so 0 -> 0 can pass: verify matches.
                                         Each counter must hold one value per side: at least two runs with a
                                         reset and --runs 2 or more, otherwise at least two fresh launches.
                                         For count.* named only by the flag, once either side counts it,
