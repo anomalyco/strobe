@@ -99,6 +99,15 @@ A leak found with `leak` or a regression in dedicated-runner `mode: compare` als
 In your own script, check the exit code of `bench --check --base <ref> --noworse count.items` (1 for
 failure, 4 if no counter compared, including when every case was a parity gap). In either case
 the check's `passed` field is false. Add `--require-parity` to require every journey.
+
+Network counters accept a URL glob, for example `net.requests{/assets/**}` or
+`net.bytes{/api/*}`. Without `://` a glob matches the URL path, not the origin;
+a pattern with `://` matches the full URL without its query string or fragment.
+`*` matches within one path segment and `**` crosses segments. For example, to
+hold the total asset bytes to base, pass `--noworse 'net.bytes{/assets/**}'` (quote
+the argument in your shell). A pattern matching nothing reads zero, which can pass
+a counter check on both sides. Confirm that the pattern selects the expected
+requests before relying on it as a gate. See [SPEC §8.1](SPEC.md#81-probe-sets).
 For timed comparisons, read `primary.verdict_kind` and `primary.warned`. Confirm a warned
 `same` or `no_worse` under steady conditions; `--require-verdict` exits 5 for it.
 Inputs: [action.yml](action.yml); design: [SPEC.md §26](SPEC.md#26-ci-the-github-action-actionyml).
