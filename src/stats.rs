@@ -24,6 +24,9 @@ fn signed_rank_counts(n: usize) -> Vec<f64> {
 /// Σ(t³ − t)/48. The untied distribution with a rounded statistic once gave p 0.039 where the exact
 /// one is 0.055 (`d = [1, 0, 1, 3, 1, 0, 1, 1, −1, 2]`), and a normal tail with 0.5 continuity
 /// correction is too small when every rank ties (a step of 30.5, not 1).
+/// Sizes within 1e-12 count as tied: for ratio metrics `d` is a log ratio, and `ln(3/4)` and
+/// `ln(4/3)` round to different last digits, so exact equality ranked an increase and a decrease
+/// of the same factor as two sizes and swapping base and head changed p.
 pub fn wilcoxon_p(d: &[f64]) -> f64 {
     let nz: Vec<f64> = d.iter().copied().filter(|x| *x != 0.0 && x.is_finite()).collect();
     let n = nz.len();
@@ -38,7 +41,7 @@ pub fn wilcoxon_p(d: &[f64]) -> f64 {
     let mut i = 0;
     while i < n {
         let mut j = i;
-        while j + 1 < n && nz[idx[j + 1]].abs() == nz[idx[i]].abs() {
+        while j + 1 < n && nz[idx[j + 1]].abs() - nz[idx[i]].abs() <= 1e-12 {
             j += 1;
         }
         for k in i..=j {
