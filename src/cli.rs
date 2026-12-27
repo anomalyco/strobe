@@ -411,25 +411,45 @@ impl Args {
 pub fn duration_ms(text: &str) -> Result<u64> {
     let t = text.trim();
     let (num, mult) = if let Some(n) = t.strip_suffix("ms") {
-        (n, 1.0)
+        (n, 1)
     } else if let Some(n) = t.strip_suffix('s') {
-        (n, 1000.0)
+        (n, 1000)
     } else if let Some(n) = t.strip_suffix('m') {
-        (n, 60_000.0)
+        (n, 60_000)
     } else if let Some(n) = t.strip_suffix('h') {
-        (n, 3_600_000.0)
+        (n, 3_600_000)
     } else if let Some(n) = t.strip_suffix('d') {
-        (n, 86_400_000.0)
+        (n, 86_400_000)
     } else {
         if t.parse::<f64>().is_ok_and(|v| v != 0.0) {
             return Err(Error::usage(format!("not a duration: {text}; give a unit: {text}ms or {text}s")));
         }
-        (t, 1000.0)
+        (t, 1000)
     };
-    match num.trim().parse::<f64>() {
-        Ok(v) if v.is_finite() && v >= 0.0 => Ok((v * mult) as u64),
-        _ => Err(Error::usage(format!("not a duration: {text} (500ms, 10s, 2m, 2h, 1d)"))),
+    let num = num.trim();
+    let invalid = || Error::usage(format!("not a duration: {text} (500ms, 10s, 2m, 2h, 1d)"));
+    match num.parse::<f64>() {
+        Ok(0.0) => return Ok(0),
+        Ok(v) if v.is_finite() && v > 0.0 => {}
+        _ => return Err(invalid()),
     }
+    // Keep the float grammar, but scale in decimal: 1.001 * 1000 in binary falls just short of 1001.
+    let num = num.trim_start_matches('+');
+    let (base, exponent) = num.split_once(['e', 'E']).unwrap_or((num, "0"));
+    let (whole, fraction) = base.split_once('.').unwrap_or((base, ""));
+    let scale = fraction.len() as i64 - exponent.parse::<i64>().map_err(|_| invalid())?;
+    let mut digits = whole.bytes().chain(fraction.bytes()).rev().map(|d| u64::from(d - b'0'));
+    // Multiply right to left, keeping only the carry into whole milliseconds.
+    let mut carry = 0;
+    for _ in 0..scale {
+        carry = (digits.next().unwrap_or(0) * mult + carry) / 10;
+    }
+    let units = digits.rev().fold(0u64, |n, d| n.saturating_mul(10).saturating_add(d));
+    let mut ms = units.saturating_mul(mult).saturating_add(carry);
+    for _ in scale..0 {
+        ms = ms.saturating_mul(10);
+    }
+    Ok(ms)
 }
 
 pub const HELP: &str = "strobe — measure and explain performance
